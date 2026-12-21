@@ -1,0 +1,79 @@
+# Settings for the pilot forecasting bot (pilot_bot.py).
+#
+# Change the bot here rather than in the code. After any change, run the
+# "Pilot bot" workflow by hand in "check" mode to make sure every model still
+# answers. Lines starting with # are notes and are ignored.
+
+[panel]
+# The panel: each model forecasts every question on its own, and the bot
+# averages their answers. Model names use LiteLLM's format. With one
+# OpenRouter key, "openrouter/<company>/<model>" reaches all three companies.
+# A model that fails is left out of that question; the others still count.
+#
+# This default panel is sized for about US$20 a month. If Metaculus grants
+# free AI credits, stronger models are worth trying, for example
+# "openrouter/anthropic/claude-opus-5.5" in place of Claude Sonnet.
+models = [
+  { name = "Claude", model = "openrouter/anthropic/claude-sonnet-5.5" },
+  { name = "Gemini", model = "openrouter/google/gemini-3.8-flash" },
+  { name = "GPT", model = "openrouter/openai/gpt-5-mini" },
+]
+# How many forecasts each model makes per question (each costs money).
+forecasts_per_model = 1
+# Share of the panel's forecasts that must work before the bot forecasts a
+# question. 0.33 means 1 model out of 3 is enough; 0.5 would need 2 of 3.
+min_successful_share = 0.33
+
+[helpers]
+# Cheap models for chores: the parser turns each answer into numbers, and the
+# summarizer writes the research summary at the top of the bot's comment.
+parser = "openrouter/anthropic/claude-haiku-5.5"
+summarizer = "openrouter/anthropic/claude-haiku-5.5"
+
+[research]
+# Every source listed runs for each question, and the panel sees all of them.
+#   "asknews"  - news search; free for tournament bots (needs the
+#                ASKNEWS_CLIENT_ID and ASKNEWS_SECRET secrets)
+#   "keenable" - free web search, no key needed
+#   any model name - that model is asked to research the question, for
+#                example "openrouter/perplexity/sonar" (costs money)
+sources = ["asknews", "keenable"]
+
+[probabilities]
+# Keep yes/no forecasts away from the extremes: one confident miss costs far
+# more than the small gain from going past these limits.
+binary_min = 0.03
+binary_max = 0.97
+# Give every multiple-choice option at least this much probability.
+multiple_choice_min = 0.01
+
+[limits]
+# The bot stops calling AI models once a single run has spent this much.
+# Unfinished questions are picked up by the next run, 20 minutes later.
+max_usd_per_run = 3.0
+# At most this many new questions per run (the rest wait for the next run).
+max_questions_per_run = 30
+# A test run (publishing off) or a practice run (test_questions) forecasts at
+# most this many questions.
+dry_run_max_questions = 3
+# Concurrent AI calls (keeps us inside the providers' rate limits).
+max_parallel_model_calls = 6
+
+[tournaments]
+# "auto" uses the current season and MiniBench as Metaculus's
+# forecasting-tools package knows them. If the package lags behind a new
+# season, put the tournament's slug or number here instead.
+main = "auto"
+minibench = "auto"
+
+# Prices in US dollars per million tokens, so the bot can count its own
+# spending (the AI library doesn't know these new models yet). Update them if
+# prices change; models not listed here are counted as free, so add any model
+# you put in the panel.
+[prices]
+"openrouter/anthropic/claude-sonnet-5.5" = { input = 2.0, output = 10.0 }
+"openrouter/anthropic/claude-opus-5.5" = { input = 4.0, output = 20.0 }
+"openrouter/anthropic/claude-haiku-5.5" = { input = 0.10, output = 0.50 }
+"openrouter/google/gemini-3.8-flash" = { input = 1.50, output = 7.50 }
+"openrouter/openai/gpt-5-mini" = { input = 0.25, output = 2.00 }
+"openrouter/openai/gpt-5.5" = { input = 5.0, output = 30.0 }
