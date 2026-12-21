@@ -231,4 +231,3 @@ files.
   They fake every outside service, so they cost nothing.
 - Modes: `check` tests the keys and models, `test_questions` uses the
   practice tournament, and `tournament` runs the live season plus MiniBench.
-  
