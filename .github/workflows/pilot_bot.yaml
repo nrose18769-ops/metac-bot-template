@@ -1,0 +1,102 @@
+name: Pilot bot
+
+# Runs pilot_bot.py. Every 20 minutes it forecasts new tournament and MiniBench
+# questions, but only once the repository variable PILOT_PUBLISH is "true";
+# until then the scheduled runs do nothing and cost nothing.
+#
+# To run it by hand: Actions -> Pilot bot -> Run workflow, then pick a mode:
+#   check          - tests the keys, models and research sources (no forecasts)
+#   test_questions - forecasts 3 of Metaculus's practice questions
+#   tournament     - forecasts the live season and MiniBench questions
+# With PILOT_PUBLISH not set to true, a manual run is a test run: it forecasts
+# at most 3 questions and sends nothing to Metaculus.
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "What to run"
+        type: choice
+        options:
+          - check
+          - test_questions
+          - tournament
+        default: check
+  schedule:
+    - cron: "9,29,49 * * * *" # every 20 minutes
+
+# Never run two copies at once (they could forecast the same question twice).
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  pilot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read # lets the safety check below see which workflows are on
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      # The template's own forecasting workflows must be off, or the template
+      # bot would forecast too, using the same bot account.
+      - name: Check that the template's own forecasting workflows are off
+        if: vars.PILOT_PUBLISH == 'true' || github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          active=$(gh api "repos/$REPO/actions/workflows" --jq '.workflows[] | select(.state == "active") | select(.path == ".github/workflows/run_bot_on_tournament.yaml" or .path == ".github/workflows/run_bot_on_metaculus_cup.yaml") | .name')
+          if [ -n "$active" ]; then
+            echo "::error::Turn off these template workflows (Actions -> workflow -> ... -> Disable workflow): $active"
+            { echo "### Turn off the template's own workflows first"; echo "$active"; } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+      # The bot remembers which faults it has already alerted about, so one
+      # fault sends one email rather than one every 20 minutes.
+      - name: Restore the bot's alert memory
+        uses: actions/cache/restore@v4
+        with:
+          path: pilot_state
+          key: pilot-state-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: pilot-state-
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.3.0
+        with:
+          version: "0.13.1"
+      - name: Install dependencies
+        run: uv sync --locked
+      - name: Run pilot bot
+        run: uv run python pilot_bot.py --mode "$PILOT_MODE"
+        env:
+          PILOT_MODE: ${{ inputs.mode || 'tournament' }}
+          PILOT_PUBLISH: ${{ vars.PILOT_PUBLISH }}
+          METACULUS_TOKEN: ${{ secrets.METACULUS_TOKEN }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          PERPLEXITY_API_KEY: ${{ secrets.PERPLEXITY_API_KEY }}
+          ASKNEWS_CLIENT_ID: ${{ secrets.ASKNEWS_CLIENT_ID }}
+          ASKNEWS_SECRET: ${{ secrets.ASKNEWS_SECRET }}
+          ASKNEWS_API_KEY: ${{ secrets.ASKNEWS_API_KEY }}
+          KEENABLE_API_KEY: ${{ secrets.KEENABLE_API_KEY }}
+      - name: Save the bot's alert memory
+        if: always() && hashFiles('pilot_state/**') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: pilot_state
+          key: pilot-state-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Keep the run log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pilot-log-${{ github.run_id }}
+          path: pilot_logs/
+          retention-days: 90
+          if-no-files-found: ignore
